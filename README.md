@@ -176,6 +176,20 @@ To replay trade-based setups with a simulated stop, target and fee, run the back
 node scripts/backtest.js BTCUSDT-ticks.csv
 ```
 
+### Replay entry timing on confirmed crypto setups
+
+Export session JSON with trades and depth for BTCUSDT, ETHUSDT or SOLUSDT. From the project root, run:
+
+```sh
+node scripts/replay_entries.js --fee-bps 5 --delay-ms 250 --wait-ms 2000 BTCUSDT-session.json ETHUSDT-session.json SOLUSDT-session.json
+```
+
+Each recording warms up its own volume profile. The default scanner uses 30 minutes, one-minute bars, the recorded or automatic row size and a 100,000 USDT large-trade threshold. Set `--profile-minutes`, `--bar-ms` and `--large-usd` to match a customized terminal. A recording with no confirmations reports zero opportunities.
+
+Each confirmation releases the same side and base quantity under three policies. Immediate entry sends at confirmation. Flow-aware entry sends when the best-level size imbalance reaches 0.30 in the trade direction, or at the two-second wait limit. Fixed wait always sends at that limit. Each send incurs the configured delay before crossing displayed depth. The fee is in basis points on the entry fill value. Default size is 1,000 USDT at the confirmation midpoint.
+
+The table shows paired entry costs relative to that midpoint. Positive savings favor the flow-aware rule. Fill-status counts include confirmations that could not be fully priced. Use `--json` for the per-confirmation ledger and `--help` for all settings. [Historical BTC, ETH and SOL comparison and reproduction instructions](research/entry-timing-results.md)
+
 ## NinjaTrader 8
 
 The chart uses NinjaTrader Desktop's Order Flow + tools. The strategy labels absorption, exhaustion, sweeps and possible icebergs on a futures chart. With **Submit ATM entries** enabled, a qualifying setup submits a market entry to the account selected in the strategy settings. Your local ATM template supplies the quantity, protective stop and profit target.
