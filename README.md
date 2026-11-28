@@ -40,7 +40,7 @@ Open the [swing view](http://127.0.0.1:8791/swing.html) to see BTCUSDT, ETHUSDT 
 | Daily trend | Bullish when the latest completed daily close is above the 20-day simple moving average and that average is above the 50-day average. Bearish when the three values are in the opposite order. A mixed or equal ordering is neutral. Candles close at midnight UTC. |
 | Key levels | Use up to 90 consecutive completed daily candles, with at least 50 required. A pivot low is lower than the lows of the two bars on either side. A pivot high is higher than all four neighboring highs. Select the nearest pivot low below the last daily close for support and the nearest pivot high above it for resistance. When an eligible pivot is missing, use the trailing 20-day low or high if it lies on the appropriate side. |
 | Order-flow confirmation | A bullish trend needs an existing long order-flow signal near support. A bearish trend needs a short signal near resistance. The allowed distance either side of the level is one quarter of the mean true range over the last 14 daily candles. True range includes any gap from the previous close. |
-| Notification | A fresh qualifying signal produces a **SWING** Mac notification with the symbol, direction, signal price and trigger. A 15-minute cooldown per symbol and direction limits repeated swing confirmations and survives watcher restarts. The underlying intraday signal and its swing confirmation share one notification. |
+| Notification | A fresh qualifying signal produces a **SWING** Mac notification with the symbol, direction, signal price and trigger. A 15-minute cooldown per symbol and direction limits repeated swing confirmations and survives watcher restarts. The background watcher checks swing context after the intraday profile confirms and includes a qualifying swing label in the same notification. |
 
 For example, suppose ETH is in a bullish daily trend with support at 1,900 USDT and a 14-day average true range of 40 USDT. The confirmation zone is 1,890–1,910. A fresh **long absorption** at 1,904 could qualify. A short sweep at that price or a long sweep well above the zone would still be an intraday signal. A neutral trend, unavailable daily levels or stale flow leaves the swing alert waiting. The swing view identifies the trigger and its price. Position size, exits and holding period remain the trader's decisions.
 
@@ -114,7 +114,17 @@ To install or update the Mac watcher, run this from the project root with Node.j
 python3 scripts/install_crypto_watcher.py
 ```
 
-The watcher runs in the signed-in macOS user session, including when the browser tab is closed. Keep the Mac awake and online. Look in Notification Center for **Tapescope setup**. macOS may group these banners under **Script Editor**. The swing view reads the watcher’s status, so a fresh daily close can be visible while the live trade or book stream is still catching up. Read the displayed timestamps before interpreting a confirmation as current.
+The LaunchAgent runs at login for the signed-in Mac user, independently of the terminal and browser. Keep the Mac awake and online. It watches Binance USDⓈ-M BTCUSDT, ETHUSDT and SOLUSDT concurrently and sends a **Tapescope setup** desktop notification when the same 30-minute profile scanner used in the entry replay confirms. Each symbol builds its profile from incoming trades. Restarting, reconnecting or detecting a missing aggregate trade requires a new continuous window. A quiet interval with an open connection can age the quotes without resetting the profile.
+
+The ticket gives BUY or SELL, the observed best ask for a buy or best bid for a sell, protective stop, profit target, profile level, trigger and UTC quote time. Check the current quote before entering manually on the exchange. Stop and target use the entry quote, with default distances of **0.2%** and **0.4%**, rounded to the nearest exchange tick (at least one tick away). The watcher refreshes Binance price filters and only generates tickets with available tick sizes. These are reference levels for manual execution. The replay tested entry timing, and did not validate bracket profitability.
+
+Set background percentages separately from browser settings. Reinstalling without percentage arguments preserves the configured values.
+
+```sh
+python3 scripts/install_crypto_watcher.py --stop-pct 0.2 --target-pct 0.4
+```
+
+macOS may group the banners under **Script Editor** in System Settings → Notifications. The watcher's `status.json` records feed timestamps, per-symbol profile readiness, latest tickets and any notification command error. A stored ticket is a historical observation at its quote time. The swing view reads the watcher's daily context and feed health.
 
 The watcher tracks one day setup and one independent swing setup per symbol, starting with new live alerts. Repeated entries in the same direction keep the original reference price. Tracked setups and the most recent exit for each timeframe persist in `status.json` across restarts.
 
@@ -261,7 +271,7 @@ Cards show **Long/Short**, the tested level and price action (hold/reclaim/break
 
 Replay calculates these rules using only data available at its cursor and labels results **Replay**. Live segment rollover preserves confirmation state. Switching instruments resets it. Changing the profile range or chart/settings configuration clears live confirmation history and starts fresh; replay recalculates from its recording. The received delta after such a reset initially covers only subsequent received trades. After a recorded connection gap, confirmation waits for a full selected window after trades resume; unreported upstream gaps cannot be detected.
 
-This feature adds display-only context to the scanner. It does not add order execution, notifications, automatic stops/targets or a tested win-rate estimate. Desktop and phone notifications remain off by default, and the disabled Mac watcher is not restarted.
+Browser profile confirmations provide display-only context. The separately installed Mac watcher can send manual entry tickets from the same confirmation rules. Browser desktop and phone notifications remain off by default.
 
 ## GitHub Pages interface with a private Mac data server
 
@@ -278,9 +288,9 @@ Start the server behind Tailscale with explicit origins (replace the example hos
 tailscale serve --bg http://127.0.0.1:8791
 ```
 
-Tailscale may first require you to enable Serve/HTTPS in its admin console. CORS allows the configured Pages origin only; the API retains Host checks and fixed market/static-file allowlists. The relay needs Node.js 22 or newer; set `TAPESCOPE_NODE` to its absolute executable path when starting from launchd. The Mac's `com.tapescope.server` LaunchAgent can keep the HTTP server running at login; this is separate from the disabled alert watcher. No router port forwarding, public Funnel or public tunnel is used.
+Tailscale may first require you to enable Serve/HTTPS in its admin console. CORS allows the configured Pages origin only; the API retains Host checks and fixed market/static-file allowlists. The relay needs Node.js 22 or newer; set `TAPESCOPE_NODE` to its absolute executable path when starting from launchd. The Mac's `com.tapescope.server` LaunchAgent can keep the HTTP server running at login; the crypto alert watcher has its own LaunchAgent. No router port forwarding, public Funnel or public tunnel is used.
 
-The market routes use the existing Moomoo quote permissions and spot provider configuration. `/api/health` verifies the read-only server. The Swing page still reads the existing swing collector's snapshot and labels stale/unavailable data; deploying Pages does not restart that disabled collector or enable any notifications.
+The market routes use the existing Moomoo quote permissions and spot provider configuration. `/api/health` verifies the read-only server. The Swing page still reads the existing swing collector's snapshot and labels stale/unavailable data; deploying Pages leaves the collector and its notification settings as configured on the Mac.
 
 To deploy changes, push `main`; the **Deploy Tapescope Pages** workflow builds and deploys the site. A changed backend origin also needs a new workflow run. For a local artifact check, choose an empty directory:
 
