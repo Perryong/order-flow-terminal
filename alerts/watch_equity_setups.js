@@ -54,7 +54,7 @@ function watch(start,end){
         if(signal.t<start)continue;
         const message=formatAlert(symbol,signal);
         console.log(message);
-        const script='on run argv\ndisplay notification (item 1 of argv) with title "Tapescope setup"\nend run';
+        const script='on run argv\ndisplay notification (item 1 of argv) with title "Market Trace setup"\nend run';
         execFile('/usr/bin/osascript',['-e',script,message],err=>{
           if(err)console.error('Mac notification failed:',err.message);
         });

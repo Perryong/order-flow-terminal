@@ -13,5 +13,5 @@
     }};
   }
   if(typeof module==='object'&&module.exports)module.exports={backendConfig};
-  else root.TapescopeBackend=backendConfig(root.TAPESCOPE_CONFIG?.apiOrigin||'');
+  else root.MarketTraceBackend=backendConfig(root.MARKET_TRACE_CONFIG?.apiOrigin||'');
 })(globalThis);

@@ -1,4 +1,4 @@
-"""Serve Tapescope on localhost or an explicitly selected private LAN address."""
+"""Serve Market Trace on localhost or an explicitly selected private LAN address."""
 import argparse
 import ipaddress
 import json
@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from providers.moomoo_provider import equity_events
 
 ROOT = Path(__file__).resolve().parent
-SWING_STATUS = Path.home() / 'Library/Application Support/Tapescope/crypto-alerts/status.json'
+SWING_STATUS = Path.home() / 'Library/Application Support/Market Trace/crypto-alerts/status.json'
 PUBLIC = {
     **{name: ROOT / 'web' / name for name in
        ('index.html', 'terminal.css', 'terminal.js', 'chart.js', 'swing.html', 'swing.css', 'swing-view.js', 'config.js')},
@@ -72,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(403, 'Open this endpoint from the configured terminal.')
                 return
             if url.path == '/api/health':
-                self.send_json(200, {'service': 'Tapescope', 'mode': 'read-only'})
+                self.send_json(200, {'service': 'Market Trace', 'mode': 'read-only'})
                 return
             if url.path == '/api/crypto':
                 from providers.crypto_provider import crypto_events, SYMBOLS

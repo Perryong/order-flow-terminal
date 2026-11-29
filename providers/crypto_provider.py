@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def crypto_events(symbol):
     if symbol not in SYMBOLS:
         raise ValueError('Choose BTCUSDT, ETHUSDT or SOLUSDT.')
-    process = subprocess.Popen([os.environ.get('TAPESCOPE_NODE', 'node'), str(ROOT / 'scripts/stream_crypto.js'), symbol],
+    process = subprocess.Popen([os.environ.get('MARKET_TRACE_NODE', 'node'), str(ROOT / 'scripts/stream_crypto.js'), symbol],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     pending = b''
     try:

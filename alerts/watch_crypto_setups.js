@@ -107,7 +107,7 @@ function watch(statusFile){
       if(!messages.length)return;
       lastAlert=messages.at(-1);
       save(); // Record the transition before submitting notifications, including across restarts.
-      const script='on run argv\ndisplay notification (item 1 of argv) with title "Tapescope setup"\nend run';
+      const script='on run argv\ndisplay notification (item 1 of argv) with title "Market Trace setup"\nend run';
       for(const message of messages){
         execFile('/usr/bin/osascript',['-e',script,message],err=>{
           deliveryError=err?err.message:null;

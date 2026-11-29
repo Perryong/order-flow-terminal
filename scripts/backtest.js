@@ -10,7 +10,7 @@ const { basename } = require('node:path');
 const [file, stopPct = 0.2, targetPct = 0.4, feePct = 0.05, marketArg] = process.argv.slice(2);
 if (!file) { console.error('Usage: node scripts/backtest.js ticks.csv [stopPct targetPct feePct [market]]'); process.exit(1); }
 
-// Tapescope exports begin with the raw instrument symbol. A renamed file can supply it explicitly.
+// Market Trace exports begin with the raw instrument symbol. A renamed file can supply it explicitly.
 const symbol = (marketArg || basename(file).split(/[-.]/)[0]).toUpperCase();
 const gold = /^GC(?:[FGHJKMNQUVXZ](?:[0-9]{1,2}|[0-9]{4}))?$/.test(symbol);
 const bucket = gold ? 0.1 : ['NVDA','AMD','INTC'].includes(symbol) ? 0.01 : 0;

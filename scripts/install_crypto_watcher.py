@@ -1,4 +1,4 @@
-"""Install or update the signed-in Mac user's read-only Tapescope watcher."""
+"""Install or update the signed-in Mac user's read-only Market Trace watcher."""
 import os
 from pathlib import Path
 import plistlib
@@ -10,7 +10,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('alerts/watch_crypto_setups.js', 'alerts/crypto_exits.js', 'core/engine.js', 'core/live-feed.js', 'core/swing.js')
-LABEL = 'com.tapescope.crypto-setups'
+LABEL = 'com.markettrace.crypto-setups'
 
 
 def atomic_write(path, data):
@@ -36,7 +36,7 @@ def main():
     if sys.platform != 'darwin' or not node:
         raise SystemExit('Run this installer on macOS with Node.js on your path.')
     subprocess.run([node, '-e', "if (![WebSocket,fetch,AbortSignal.timeout].every(Boolean)) process.exit(1)"], check=True)
-    directory = Path.home() / 'Library/Application Support/Tapescope/crypto-alerts'
+    directory = Path.home() / 'Library/Application Support/Market Trace/crypto-alerts'
     plist = Path.home() / 'Library/LaunchAgents' / (LABEL + '.plist')
     domain = 'gui/' + str(os.getuid())
     job = domain + '/' + LABEL

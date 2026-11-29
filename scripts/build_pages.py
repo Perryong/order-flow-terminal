@@ -28,7 +28,7 @@ def build(destination, api_origin=''):
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target)
-    (destination / 'config.js').write_text('window.TAPESCOPE_CONFIG = ' + json.dumps({'apiOrigin': api_origin}) + ';\n')
+    (destination / 'config.js').write_text('window.MARKET_TRACE_CONFIG = ' + json.dumps({'apiOrigin': api_origin}) + ';\n')
     (destination / '.nojekyll').touch()
     return destination
 
