@@ -5,6 +5,7 @@ const {openMarketChannel}=require('../core/live-feed.js');
 const {createVolumeProfile}=require('../core/volume-profile.js');
 const {createProfileScanner}=require('../core/profile-confirmation.js');
 const fs=require('node:fs');
+const path=require('node:path');
 const {trackSignal,trackTrade,exitText}=require('./crypto_exits.js');
 const {fetchDailyContext,confirmSwing}=require('../core/swing.js');
 
@@ -100,6 +101,16 @@ async function fetchTicks(symbols){
   return ticks;
 }
 
+function spoolTicket(statusFile,ticket){
+  const directory=path.join(path.dirname(statusFile),'journal-inbox');
+  fs.mkdirSync(directory,{recursive:true,mode:0o700});
+  // All components come from the confirmed scanner and its allowlisted symbol set.
+  const name=[ticket.symbol,ticket.confirmedAt,ticket.side,ticket.level,ticket.trigger].join('-')+'.json';
+  const file=path.join(directory,name);
+  fs.writeFileSync(file+'.tmp',JSON.stringify(ticket),{mode:0o600});
+  fs.renameSync(file+'.tmp',file);
+}
+
 function watch(statusFile){
   const brackets={stopPct:Number(process.env.MARKET_TRACE_STOP_PCT ?? 0.2),
     targetPct:Number(process.env.MARKET_TRACE_TARGET_PCT ?? 0.4)};
@@ -175,6 +186,10 @@ function watch(statusFile){
         const ticket=manualTicket(symbol,c,ticks[symbol],brackets);
         const signal={t:c.t,dir:c.dir,price:ticket.entry,type:c.flow.type,note:c.flow.note};
         lastTickets[symbol]=ticket;
+        if(statusFile){
+          try{spoolTicket(statusFile,ticket);}
+          catch(err){console.error('Journal ticket write failed:',err.message);}
+        }
         const confirmation=confirmSwing(state.context,signal,state.lastConfirmation,now);
         if(confirmation)state.lastConfirmation=confirmation;
         addExits(trackSignal(tracked,signal,confirmation,state.context));
@@ -208,4 +223,4 @@ function watch(statusFile){
   process.once('SIGINT',stop);
 }
 if(require.main===module)watch(process.argv[2]);
-module.exports={cryptoScanner,manualTicket,ticketText};
+module.exports={cryptoScanner,manualTicket,ticketText,spoolTicket};

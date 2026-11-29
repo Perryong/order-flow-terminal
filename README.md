@@ -145,6 +145,36 @@ cat "$HOME/Library/Application Support/Market Trace/crypto-alerts/status.json"
 
 A new setup needs fresh exchange timestamps from both trades and depth. At a quiet market the last trade can age even while the book continues to update. If the watcher is offline, its last recorded alert is historical. Browser notification and ntfy settings apply to the open terminal. The background crypto watcher sends Mac notifications on its own.
 
+## Confirmed-trade journal
+
+Open **Journal → Live alerts** to follow BTCUSDT, ETHUSDT and SOLUSDT from a watcher confirmation to its first stop or target. The Mac watcher saves each ticket. The local server follows Binance aggregate trades in exchange sequence and resumes from the last saved trade ID after a restart. The Mac must be awake and online to detect new confirmations. The browser and terminal windows can be closed while both LaunchAgents run. [Open the local journal](http://127.0.0.1:8791/journal.html)
+
+Each ticket models 1,000 USDT at the observed ask for a buy or bid for a sell. By default the stop is 0.2% and the target is 0.4% from entry. The first trade in a later millisecond that reaches or passes either price closes the ticket at its printed price. Net P&L deducts 0.05% on both entry and exit value. Each confirmation has its own paper position, so tickets can overlap. The model assumes the full entry size fills immediately and excludes funding, queue position, and execution delay. The separate entry-timing experiment below tests delayed fills.
+
+In **Historical replay**, choose a recorded Market Trace session JSON with crypto trades and depth, then select **Run replay**. Each recording warms up the 30-minute confirmation scanner. A known data gap or end of recording leaves unresolved tickets incomplete. Re-importing the same file preserves its tickets and notes. Select a ticket to inspect its prices, timestamps, costs and chart. Add an observation under **Trader note** and select **Save note**. The database resides at `~/Library/Application Support/Market Trace/crypto-alerts/journal.sqlite3`. [Open historical replay](http://127.0.0.1:8791/journal.html?mode=replay)
+
+The Plotly chart builds one-minute candles from the trade's recorded executions. Bubbles show the size and direction of aggressive buy volume minus aggressive sell volume. The volume profile sums quantity at each price row. TPO counts how many distinct UTC half hours traded in that row. All three cover the ticket's observation window. The bubble calculation adapts the upstream indicator's 20-bar exponential average and percentile rank. [srlcarlg/srl-python-indicators, pinned revision](https://github.com/srlcarlg/srl-python-indicators/tree/25e5dfaaa8fa0aba36dc7b24490fdfd5cdffaf29)
+
+With Node on the path and the Python dependencies from `requirements-market.txt` installed, these commands import larger recordings and export a standalone HTML chart. Copy the ticket ID from the selected ticket's address. The optional OHLC CSV uses `time_ms,open,high,low,close` with one row per UTC minute in timestamp order. Only full minutes inside the ticket use supplied candles. Entry and exit boundary minutes and all order-flow calculations use the recorded prints.
+
+```sh
+.venv/bin/python -m research.backtest_journal BTCUSDT-session.json ETHUSDT-session.json SOLUSDT-session.json
+.venv/bin/python -m research.journal_chart --trade-id TICKET_ID --ohlc bars.csv --output review.html
+```
+
+### Historical bracket results
+
+The same six recordings used for the entry-timing experiment cover 00:00–04:00 UTC on 1 November and 1 December 2025. The tapes contained 114 confirmations. Of the 97 observed closures, 27 hit target first (27.8%). The other 17 tickets were still open at the end of their recordings and contribute no realized P&L. [Recording sources and reproduction commands](research/entry-timing-results.md#reproduce)
+
+| Contract | Confirmations | Target first | Stop first | Incomplete | Closed net (USDT) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BTCUSDT | 34 | 5 | 24 | 5 | −56.98 |
+| ETHUSDT | 64 | 18 | 35 | 11 | −51.00 |
+| SOLUSDT | 16 | 4 | 11 | 1 | −21.01 |
+| **Total** | **114** | **27** | **70** | **17** | **−128.99** |
+
+The closed tickets lost 32.02 USDT before fees and incurred 96.97 USDT in fees. This is the sum of independently sized trades across two four-hour windows. A shared account's return would depend on capital available for overlapping positions.
+
 ## Verification
 
 ```sh

@@ -1,8 +1,12 @@
 """Serve Market Trace on localhost or an explicitly selected private LAN address."""
 import argparse
+import subprocess
+import tempfile
+from threading import Lock
 import ipaddress
 import json
 import mimetypes
+import sqlite3
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,9 +16,11 @@ from providers.moomoo_provider import equity_events
 
 ROOT = Path(__file__).resolve().parent
 SWING_STATUS = Path.home() / 'Library/Application Support/Market Trace/crypto-alerts/status.json'
+JOURNAL_DB = SWING_STATUS.parent / 'journal.sqlite3'
 PUBLIC = {
     **{name: ROOT / 'web' / name for name in
-       ('index.html', 'terminal.css', 'terminal.js', 'chart.js', 'swing.html', 'swing.css', 'swing-view.js', 'config.js')},
+       ('index.html', 'terminal.css', 'terminal.js', 'chart.js', 'swing.html', 'swing.css', 'swing-view.js', 'config.js',
+        'journal.html', 'journal.css', 'journal.js')},
     **{name: ROOT / 'core' / name for name in
        ('engine.js', 'session.js', 'markets.js', 'live-feed.js', 'spot-feed.js', 'volume-profile.js', 'profile-confirmation.js', 'backend.js')},
     **{name: ROOT / name for name in
@@ -24,7 +30,8 @@ PUBLIC = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    API_PATHS = {'/api/market', '/api/reference', '/api/spot', '/api/swing', '/api/crypto', '/api/health'}
+    API_PATHS = {'/api/market', '/api/reference', '/api/spot', '/api/swing', '/api/crypto', '/api/health',
+                 '/api/journal', '/api/journal-chart'}
 
     def allowed_host(self):
         port = self.server.server_port
@@ -62,6 +69,85 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.end_headers()
 
+    replay_lock = Lock()
+
+    def do_POST(self):
+        route = urlsplit(self.path).path
+        if route not in ('/api/journal-replay', '/api/journal-note'):
+            self.send_json(404, {'error': 'Unknown journal action.'})
+            return
+        host = self.headers.get('Host')
+        local_hosts = {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}
+        if (
+            host not in local_hosts
+            or self.client_address[0] != '127.0.0.1'
+            or self.headers.get('Origin') != 'http://' + host
+        ):
+            self.send_json(403, {'error': 'Open the journal on this Mac to make changes.'})
+            return
+        limit = 128 * 1024**2 if route.endswith('replay') else 64 * 1024
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            size = 0
+        if self.headers.get_content_type() != 'application/json' or size <= 0:
+            self.send_json(400, {'error': 'A JSON body with a known size is required.'})
+            return
+        if size > limit:
+            self.send_json(
+                413, {'error': 'File or note exceeds the upload limit. Use the CLI for larger recordings.'}
+            )
+            return
+        self.connection.settimeout(60)
+        try:
+            if route.endswith('note'):
+                from research.trade_journal import save_note
+
+                data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict):
+                    raise ValueError('Expected a note object.')
+                save_note(JOURNAL_DB, data.get('id'), data.get('note'))
+                message = 'Note saved.'
+            else:
+                if not self.replay_lock.acquire(blocking=False):
+                    self.send_json(409, {'error': 'A browser replay is already running.'})
+                    return
+                try:
+                    from research.backtest_journal import import_recording
+
+                    with tempfile.NamedTemporaryFile(suffix='.json') as upload:
+                        remaining = size
+                        while remaining:
+                            part = self.rfile.read(min(remaining, 1024 * 1024))
+                            if not part:
+                                raise ValueError('Incomplete upload.')
+                            upload.write(part)
+                            remaining -= len(part)
+                        upload.flush()
+                        symbol, source, count = import_recording(Path(upload.name), JOURNAL_DB)
+                    message = (
+                        f'{symbol} already imported.'
+                        if count is None
+                        else f'{symbol}: recorded {count} confirmed paper trades.'
+                    )
+                finally:
+                    self.replay_lock.release()
+            result = {'message': message}
+            if route.endswith('replay'):
+                result['source'] = source
+            self.send_json(200, result)
+        except KeyError:
+            self.send_json(404, {'error': 'Ticket not found.'})
+        except (ValueError, subprocess.CalledProcessError):
+            self.send_json(
+                400,
+                {
+                    'error': 'Invalid note or recording. Replay requires session JSON with crypto trades and depth.'
+                },
+            )
+        except (OSError, sqlite3.Error):
+            self.send_json(503, {'error': 'Journal storage or replay worker unavailable.'})
+
     def do_GET(self):
         if not self.allowed_host():
             self.send_error(403, 'Use the terminal address printed by this server.')
@@ -70,6 +156,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in self.API_PATHS:
             if not self.allowed_origin():
                 self.send_error(403, 'Open this endpoint from the configured terminal.')
+                return
+            if url.path in ('/api/journal', '/api/journal-chart'):
+                self.serve_journal(url)
                 return
             if url.path == '/api/health':
                 self.send_json(200, {'service': 'Market Trace', 'mode': 'read-only'})
@@ -127,6 +216,47 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def serve_journal(self, url):
+        from research.trade_journal import chart_data, list_trades
+
+        query = parse_qs(url.query, keep_blank_values=True)
+        try:
+            if url.path == '/api/journal':
+                modes = query.get('mode', [])
+                if modes not in (['live'], ['replay']):
+                    self.send_json(400, {'error': 'Choose live or replay.'})
+                    return
+                self.send_json(200, list_trades(JOURNAL_DB, modes[0]))
+                return
+
+            ids = query.get('id', [])
+            if len(ids) != 1 or not ids[0]:
+                self.send_json(400, {'error': 'Choose one journal ticket.'})
+                return
+            from research.journal_chart import chart_html
+            ticket, ticks = chart_data(JOURNAL_DB, ids[0])
+            try:
+                body = chart_html(ticket, ticks).encode('utf-8')
+            except ValueError as exc:
+                self.send_json(422, {'error': str(exc)})
+                return
+        except KeyError:
+            self.send_json(404, {'error': 'Ticket not found.'})
+            return
+        except ImportError:
+            self.send_json(503, {'error': 'Install requirements-market.txt in the server Python environment to render charts.'})
+            return
+        except (sqlite3.Error, OSError):
+            self.send_json(503, {'error': 'The trade journal is unavailable.'})
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+        self.wfile.write(body)
+
     def send_json(self, code, data):
         body = json.dumps(data, allow_nan=False).encode()
         self.send_response(code)
@@ -180,6 +310,8 @@ def main():
     parser.add_argument('--allow-origin', type=https_origin, action='append', default=[])
     args = parser.parse_args()
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+        from research.journal_feed import start_collector
+        start_collector(JOURNAL_DB, SWING_STATUS)
         server.public_origin = args.public_origin
         server.cors_origins = set(args.allow_origin)
         print(f'Order flow terminal at http://{args.host}:{server.server_port}/', flush=True)

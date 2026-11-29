@@ -77,3 +77,17 @@ test('a small accepted exchange-clock lead still produces a fresh, timestamped t
   assert.equal(c.t,time+1801040);
   assert.equal(c.quoteTime,time+1801000);
 });
+
+test('each manual confirmation survives until the journal consumes it, including overlapping tickets',()=>{
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+  const {spoolTicket}=require('../alerts/watch_crypto_setups.js');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'market-trace-tickets-'));
+  try{
+    const status=path.join(dir,'status.json');
+    const ticket={symbol:'ETHUSDT',confirmedAt:1000,side:'BUY',level:'POC',trigger:'sweep',entry:100,stop:99,target:102};
+    spoolTicket(status,ticket);spoolTicket(status,ticket);
+    spoolTicket(status,{...ticket,confirmedAt:1100});
+    const inbox=path.join(dir,'journal-inbox');
+    assert.deepEqual(fs.readdirSync(inbox).sort().map(f=>JSON.parse(fs.readFileSync(path.join(inbox,f))).confirmedAt),[1000,1100]);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

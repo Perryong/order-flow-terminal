@@ -1,2 +1,3 @@
 databento==0.90.0
 moomoo-api==10.12.7208
+plotly==6.9.0
