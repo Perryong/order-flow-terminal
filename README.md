@@ -1,6 +1,6 @@
-# Tapescope order flow terminal
+# Market Trace order flow terminal
 
-Tapescope shows where trades actually occurred and how much liquidity was displayed at nearby prices. Its long and short alerts describe detected order flow. The crypto Mac watcher also alerts when a tracked day or swing setup ends. The browser and Mac watchers read market data. The optional browser paper strategy simulates entries and exits.
+Market Trace shows where trades actually occurred and how much liquidity was displayed at nearby prices. Its long and short alerts describe detected order flow. The crypto Mac watcher also alerts when a tracked day or swing setup ends. The browser and Mac watchers read market data. The optional browser paper strategy simulates entries and exits.
 
 ## Start the terminal
 
@@ -94,14 +94,14 @@ JSON recordings preserve the listed market, GC delivery contract and recorded sp
 
 ## Repository references and runtime dependencies
 
-The five projects linked with the [reel](https://www.instagram.com/reel/DfsyN2ZTeY6/) are design references. Tapescope runs its own scanner, charts and report code. None of the five is imported or required to run the terminal.
+The five projects linked with the [reel](https://www.instagram.com/reel/DfsyN2ZTeY6/) are design references. Market Trace runs its own scanner, charts and report code. None of the five is imported or required to run the terminal.
 
-| Reference repository | What it informed in Tapescope |
+| Reference repository | What it informed in Market Trace |
 | --- | --- |
 | [zadescoxp/order-flow-screener](https://github.com/zadescoxp/order-flow-screener) | Monitoring large executions and reported crypto liquidations on the live tape. |
 | [Linus404/Linus-Indicator-Collection](https://github.com/Linus404/Linus-Indicator-Collection) | Footprint, delta and depth-map displays. The browser draws its own charts, and the Windows guide uses native NinjaTrader indicators. |
 | [srlcarlg/srl-python-indicators](https://github.com/srlcarlg/srl-python-indicators) | Footprint bubbles, volume by price and time-price opportunities in the local Python report. |
-| [mahmoud20138/OrderFlow-Analysis-Pro](https://github.com/mahmoud20138/OrderFlow-Analysis-Pro) | Detecting order-flow patterns. Tapescope defines its own thresholds and trigger descriptions in the scanner engine. |
+| [mahmoud20138/OrderFlow-Analysis-Pro](https://github.com/mahmoud20138/OrderFlow-Analysis-Pro) | Detecting order-flow patterns. Market Trace defines its own thresholds and trigger descriptions in the scanner engine. |
 | [marksantiago290/OrderFlowBot-NinjaTrading](https://github.com/marksantiago290/OrderFlowBot-NinjaTrading) | The optional Windows strategy’s use of a saved NinjaTrader ATM template. Browser and Mac setup alerts run independently. |
 
 **Market data.** BTCUSDT, ETHUSDT and SOLUSDT use Binance USDⓈ-M public REST and WebSocket feeds. NVDA, AMD, INTC and GLD use the `moomoo-api` Python SDK with local OpenD. XAU/USD is a separate spot reference from Gold-API.com or OANDA. The two SDK versions are pinned in [requirements-market.txt](requirements-market.txt). The intraday scanner rules are in [engine.js](core/engine.js). Daily context and swing confirmation rules are in [swing.js](core/swing.js).
