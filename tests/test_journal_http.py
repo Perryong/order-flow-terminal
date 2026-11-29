@@ -51,15 +51,19 @@ class JournalHTTPTest(unittest.TestCase):
         self.assertIn('text/html', headers.get('Content-Type'))
         self.assertEqual(body, self.html.return_value)
         self.data.assert_called_once_with(JOURNAL_DB, 'ticket')
-        self.html.assert_called_once_with(*self.data.return_value)
+        self.html.assert_called_once_with(*self.data.return_value, live=True)
 
     def test_validation_origins_and_missing_tickets(self):
         for query in ('', '?mode=other', '?mode=live&mode=replay'):
             self.assertEqual(self.get('/api/journal' + query)[0], 400)
         for query in ('', '?id=', '?id=a&id=b'):
             self.assertEqual(self.get('/api/journal-chart' + query)[0], 400)
-        for path in ('/api/journal?mode=live', '/api/journal-chart?id=a'):
+        for path in ('/api/journal?mode=live', '/api/journal-chart?id=a',
+                     '/api/journal-events', '/api/journal-chart-events?id=a&after=42'):
             self.assertEqual(self.get(path, {'Origin': 'https://other.test'})[0], 403)
+        for query in ('?after=0', '?id=a&after=-1', '?id=a&after=0&after=1',
+                      '?id=a&after=9223372036854775808'):
+            self.assertEqual(self.get('/api/journal-chart-events' + query)[0], 400)
         self.data.side_effect = KeyError('missing')
         self.assertEqual(self.get('/api/journal-chart?id=missing')[0], 404)
         self.data.side_effect = None
@@ -71,6 +75,6 @@ class JournalHTTPTest(unittest.TestCase):
     def test_navigation_and_allowlisted_assets(self):
         for path in ('/', '/swing.html'):
             self.assertIn('href="journal.html"', self.get(path)[2])
-        for path in ('/journal.html', '/journal.js', '/journal.css'):
+        for path in ('/journal.html', '/journal.js', '/journal.css', '/journal-live.js', '/journal-live-chart.js'):
             self.assertEqual(self.get(path)[0], 200)
         self.assertEqual(self.get('/journal.sqlite3')[0], 404)

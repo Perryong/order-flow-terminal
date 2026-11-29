@@ -71,3 +71,13 @@
 .chart-head a {font-size: 12px; margin-right: 12px}
 .chart-standalone #tradeChart {height: calc(100dvh - 50px); min-height: 480px}
 .chart-standalone [hidden] {display: none !important}
+
+.connection-state {font: 12px var(--mono); color: var(--muted); margin: 14px 0 0}
+.connection-state::before {content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e7b564; margin-right: 8px}
+.connection-state[data-state="connected"]::before {background: var(--cyan)}
+#liveMark {margin: 14px 18px 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 6px; background: var(--bg)}
+.mark-fields {display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0}
+.mark-fields dt, #markFreshness {font-size: 11px; color: var(--muted)}
+.mark-fields dd {margin: 4px 0 0; font: 14px var(--mono)}
+#markFreshness {margin: 8px 0 0}
+#markFreshness[data-aged="true"] {color: #e7b564}

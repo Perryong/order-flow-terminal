@@ -19,12 +19,13 @@ let selected = params.get('id');
 let recordingKind = params.get('kind') === 'synthetic' ? 'synthetic' : 'historical';
 let tickets = [];
 let snapshot = '';
-let chartVersion = '';
+let chartTicketId;
 let listRequest;
 let chartRequest;
-let lastChartLoad = 0;
-let chartCursor;
-let waitingForTicks = false;
+let releaseChart;
+let liveStream;
+let connectionState;
+const ledgerRows = new Map();
 const drafts = new Map();
 const savingNotes = new Set();
 const noteMessages = new Map();
@@ -70,40 +71,52 @@ function paintLedger() {
   el('net').textContent = completed.length ? cash(realized) : '—';
   pnlTone(el('net'), realized);
 
-  const focused = document.activeElement?.dataset.ticket;
-  const rows = tickets.map(ticket => {
-    const button = node('button', '');
-    button.type = 'button';
-    button.className = 'ticket';
-    button.dataset.ticket = ticket.id;
-    button.setAttribute('aria-pressed', String(ticket.id === selected));
-    const first = node('span', '');
-    first.append(node('b', ticket.symbol + ' · ' + ticket.side), node('small', outcome(ticket)));
-    const second = node('span', '');
-    const pnl = node('small', cash(ticket.netPnl));
-    pnlTone(pnl, ticket.netPnl);
-    second.append(node('time', time(ticket.confirmedAt)), pnl);
-    button.append(first, second);
-    return button;
+  const list = el('ticketList');
+  const activeIds = new Set(tickets.map(t => t.id));
+  for (const [id, row] of ledgerRows) {
+    if (activeIds.has(id)) continue;
+    row.button.remove();
+    ledgerRows.delete(id);
+  }
+  tickets.forEach((ticket, i) => {
+    let row = ledgerRows.get(ticket.id);
+    if (!row) {
+      const button = node('button', '');
+      button.type = 'button';
+      button.className = 'ticket';
+      button.dataset.ticket = ticket.id;
+      row = {button};
+      ledgerRows.set(ticket.id, row);
+    }
+    if (row.ticket !== ticket) {
+      const first = node('span', '');
+      first.append(node('b', ticket.symbol + ' · ' + ticket.side), node('small', outcome(ticket)));
+      const second = node('span', '');
+      const open = ticket.mode === 'live' && ticket.status === 'open';
+      const value = open ? ticket.openNetPnl : ticket.netPnl;
+      const pnl = node('small', (open && Number.isFinite(value) ? 'Est. ' : '') + cash(value));
+      pnlTone(pnl, value);
+      second.append(node('time', time(ticket.confirmedAt)), pnl);
+      row.button.replaceChildren(first, second);
+      row.ticket = ticket;
+    }
+    row.button.setAttribute('aria-pressed', String(ticket.id === selected));
+    if (list.children[i] !== row.button) list.insertBefore(row.button, list.children[i] || null);
   });
-  el('ticketList').replaceChildren(...rows);
-  if (focused) rows.find(button => button.dataset.ticket === focused)?.focus({preventScroll: true});
   el('emptyState').hidden = tickets.length > 0;
   el('emptyText').textContent = mode === 'replay' && recordingKind === 'synthetic'
     ? 'No synthetic tickets. Import a demo recording to review its paper results.' : modes[mode].empty;
   el('replayCommand').hidden = mode !== 'replay' || !isLocal;
 }
 
-async function fetchChart(ticket, keepVisible = false) {
+async function fetchChart(ticket) {
   chartRequest?.abort();
-  waitingForTicks = false;
+  releaseChart?.();
+  releaseChart = null;
   const request = chartRequest = new AbortController();
-  lastChartLoad = Date.now();
-  if (!keepVisible) {
-    el('tradeChart').hidden = true;
-    el('chartStatus').hidden = false;
-    el('chartStatus').textContent = 'Loading trade chart…';
-  }
+  el('tradeChart').hidden = true;
+  el('chartStatus').hidden = false;
+  el('chartStatus').textContent = 'Loading trade chart…';
   try {
     const endpoint = '/api/journal-chart?id=' + encodeURIComponent(ticket.id);
     const res = await fetch(MarketTraceBackend.url(endpoint), {signal: request.signal, cache: 'no-store'});
@@ -111,14 +124,13 @@ async function fetchChart(ticket, keepVisible = false) {
       const error = await res.json();
       if (request.signal.aborted) return;
       el('chartStatus').textContent = error.error || 'Waiting for recorded trades.';
-      waitingForTicks = ticket.status === 'open';
       return;
     }
     if (!res.ok || !res.headers.get('content-type')?.includes('text/html')) throw Error();
     const html = await res.text();
     if (request.signal.aborted) return;
+    releaseChart = JournalLiveChart.attach(el('tradeChart'), ticket.id);
     el('tradeChart').srcdoc = html;
-    chartCursor = ticket.lastAggId;
     el('tradeChart').hidden = false;
     el('chartStatus').hidden = true;
   } catch (error) {
@@ -171,7 +183,7 @@ el('saveNote').addEventListener('click', async () => {
     if (current) current.note = note;
     if (drafts.get(id) === note) drafts.delete(id);
     noteMessages.set(id, result.message || 'Saved.');
-    loadTickets();
+    if (mode === 'replay') loadTickets();
   } catch (error) {
     noteMessages.set(id, error.message || 'Unable to save note.');
   } finally {
@@ -181,11 +193,45 @@ el('saveNote').addEventListener('click', async () => {
   }
 });
 
-function refreshOpenChart(ticket) {
-  if (ticket?.status === 'open' && ticket.lastAggId !== chartCursor &&
-      !chartRequest && Date.now() - lastChartLoad >= 30000) {
-    fetchChart(ticket, true);
+function setConnection(state) {
+  connectionState = state;
+  const status = el('liveConnection');
+  status.dataset.state = state;
+  status.textContent = {
+    connecting: 'Connecting to live journal…',
+    connected: 'Journal stream connected',
+    reconnecting: 'Journal stream disconnected · reconnecting',
+    stale: 'Journal heartbeat overdue · reconnecting'
+  }[state];
+  paintFreshness();
+}
+
+function paintFreshness() {
+  const ticket = tickets.find(t => t.id === selected);
+  if (mode !== 'live' || ticket?.status !== 'open') return;
+  const freshness = el('markFreshness');
+  if (!Number.isFinite(ticket.lastTradeTime)) {
+    freshness.textContent = 'Waiting for the first recorded trade after entry.';
+    freshness.dataset.aged = 'false';
+    return;
   }
+  const elapsed = Math.max(0, Math.floor((Date.now() - ticket.lastTradeTime) / 1000));
+  const age = elapsed < 60 ? elapsed + 's' : elapsed < 3600 ? Math.floor(elapsed / 60) + 'm' : Math.floor(elapsed / 3600) + 'h';
+  const aged = elapsed >= 15 || connectionState !== 'connected';
+  freshness.dataset.aged = String(aged);
+  const prefix = connectionState !== 'connected' ? 'Updates paused' : aged ? 'Older print' : 'Latest print';
+  freshness.textContent = prefix + ' · ' + age + ' ago';
+}
+
+function paintMark(ticket) {
+  const visible = ticket.mode === 'live' && ticket.status === 'open';
+  el('liveMark').hidden = !visible;
+  if (!visible) return;
+  el('markPrice').textContent = price(ticket.lastPrice);
+  el('markTime').textContent = time(ticket.lastTradeTime);
+  el('markPnl').textContent = cash(ticket.openNetPnl);
+  pnlTone(el('markPnl'), ticket.openNetPnl);
+  paintFreshness();
 }
 
 function detail(ticket) {
@@ -195,12 +241,14 @@ function detail(ticket) {
   el('outcome').textContent = ticket ? outcome(ticket) : '';
   if (!ticket) {
     chartRequest?.abort();
-    chartVersion = '';
-    waitingForTicks = false;
+    releaseChart?.();
+    releaseChart = null;
+    chartTicketId = null;
     el('tradeChart').removeAttribute('srcdoc');
     return;
   }
   paintNote(ticket);
+  paintMark(ticket);
   el('openChart').href = 'journal.html?chart=' + encodeURIComponent(ticket.id);
   const level = [ticket.level, ticket.action, Number.isFinite(ticket.levelPrice) ? 'at ' + price(ticket.levelPrice) : '']
     .filter(Boolean).join(' ');
@@ -224,39 +272,53 @@ function detail(ticket) {
     group.append(node('dt', label), data);
     return group;
   }));
-  const nextVersion = [ticket.id, ticket.status, ticket.exitTime, ticket.exitPrice].join('/');
-  if (nextVersion !== chartVersion) {
-    chartVersion = nextVersion;
+  if (ticket.id !== chartTicketId) {
+    chartTicketId = ticket.id;
     fetchChart(ticket);
-  } else refreshOpenChart(ticket);
+  }
+}
+
+function showTickets(next) {
+  const previous = tickets.find(t => t.id === selected);
+  tickets = next;
+  const ticket = tickets.find(t => t.id === selected) || tickets[0];
+  if (selected !== (ticket?.id || null)) {
+    selected = ticket?.id || null;
+    updateAddress();
+  }
+  paintLedger();
+  if (ticket === previous) return;
+  if (previous && ticket?.id === previous.id && ticket.status === previous.status) {
+    // Entry and bracket facts are fixed. Keep the note editor and chart in place on each print.
+    if (ticket.note !== previous.note) paintNote(ticket);
+    if (ticket.status === 'open') paintMark(ticket);
+  } else {
+    detail(ticket);
+  }
+}
+
+function startLive() {
+  liveStream?.close();
+  liveStream = JournalLive.subscribe(MarketTraceBackend.url('/api/journal-events'),
+    (rows, full) => showTickets(JournalLive.mergeTickets(tickets, rows, full)), setConnection);
 }
 
 async function loadTickets() {
   listRequest?.abort();
   const request = listRequest = new AbortController();
   try {
-    const res = await fetch(MarketTraceBackend.url('/api/journal?mode=' + mode), {signal: request.signal, cache: 'no-store'});
+    const res = await fetch(MarketTraceBackend.url('/api/journal?mode=replay'), {signal: request.signal, cache: 'no-store'});
     if (!res.ok) throw Error();
     const data = await res.json();
     if (request.signal.aborted) return;
-    if (!Array.isArray(data) || data.some(ticket => ticket.mode !== mode)) throw Error();
+    if (!Array.isArray(data) || data.some(ticket => ticket.mode !== 'replay')) throw Error();
     el('loadError').hidden = true;
-    const visible = mode === 'live' ? data : data.filter(ticket =>
+    const visible = data.filter(ticket =>
       (ticket.source?.startsWith('synthetic:') ? 'synthetic' : 'historical') === recordingKind);
     const nextSnapshot = JSON.stringify(visible);
-    if (snapshot === nextSnapshot) {
-      const ticket = tickets.find(t => t.id === selected);
-      if (waitingForTicks && ticket) fetchChart(ticket);
-      else refreshOpenChart(ticket);
-      return;
-    }
+    if (snapshot === nextSnapshot) return;
     snapshot = nextSnapshot;
-    tickets = visible;
-    const ticket = tickets.find(t => t.id === selected) || tickets[0];
-    selected = ticket?.id || null;
-    updateAddress();
-    paintLedger();
-    detail(ticket);
+    showTickets(visible);
   } catch (error) {
     if (request.signal.aborted) return;
     el('loadError').textContent = 'Journal unavailable. Check the Market Trace server connection. Retrying automatically.';
@@ -268,6 +330,9 @@ async function loadTickets() {
 }
 
 function switchMode(nextMode, initial = false) {
+  liveStream?.close();
+  liveStream = null;
+  listRequest?.abort();
   mode = nextMode;
   if (!initial) selected = null;
   tickets = [];
@@ -284,15 +349,18 @@ function switchMode(nextMode, initial = false) {
   el('remoteReplay').hidden = isLocal;
   el('incompleteCount').hidden = true;
   el('loadError').hidden = true;
+  el('liveConnection').hidden = mode !== 'live';
   for (const id of ['total', 'open', 'closed', 'net']) el(id).textContent = '—';
   pnlTone(el('net'), 0);
+  ledgerRows.clear();
   el('ticketList').replaceChildren();
   el('emptyState').hidden = false;
   el('replayCommand').hidden = true;
   el('emptyText').textContent = 'Loading tickets…';
   detail(null);
   updateAddress();
-  loadTickets();
+  if (mode === 'live') startLive();
+  else loadTickets();
 }
 
 for (const button of document.querySelectorAll('[data-mode]')) {
@@ -365,6 +433,30 @@ if (params.has('chart')) {
   fetchChart(tickets[0]);
 } else {
   switchMode(mode, true);
-  setInterval(() => { if (!document.hidden && !listRequest) loadTickets(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !listRequest) loadTickets(); });
+  const checkLive = () => {
+    if (document.hidden || mode !== 'live') return;
+    liveStream?.check();
+    paintFreshness();
+  };
+  const refreshReplay = () => {
+    if (!document.hidden && mode === 'replay' && !listRequest) loadTickets();
+  };
+  setInterval(checkLive, 1000);
+  setInterval(refreshReplay, 5000);
+  document.addEventListener('visibilitychange', () => {
+    checkLive();
+    refreshReplay();
+  });
 }
+
+window.addEventListener('pagehide', () => {
+  liveStream?.close();
+  chartRequest?.abort();
+  releaseChart?.();
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  if (!params.has('chart') && mode === 'live') startLive();
+  const ticket = tickets.find(t => t.id === selected);
+  if (ticket) fetchChart(ticket);
+});

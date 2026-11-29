@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from html import escape
 from math import ceil, floor, isfinite
+from pathlib import Path
 
 from research.orderflow_report import auto_bucket
 
@@ -94,7 +95,14 @@ def aggregate_ticks(ticks, bucket=None, start=0, end=None):
         row.periods.add(t // HALF_HOUR)
     if not count:
         return TickData([], {}, 0, 0, None)
+    return TickData(bars, rows, bucket, count, last_time)
+
+
+def compact_profile(data):
     # Merge adjacent fine bins for legibility. Deduplicate periods across bins.
+    rows = data.rows
+    if not rows:
+        return data
     stride = max(1, ceil((max(rows) - min(rows) + 1) / 72))
     if stride > 1:
         merged = {}
@@ -102,8 +110,8 @@ def aggregate_ticks(ticks, bucket=None, start=0, end=None):
             group = merged.setdefault(idx // stride, ProfileRow())
             group.volume += row.volume
             group.periods.update(row.periods)
-        rows = merged
-    return TickData(bars, rows, bucket * stride, count, last_time)
+        return TickData(data.bars, merged, data.bucket * stride, data.count, data.last_time)
+    return data
 
 
 def bubble_ranks(deltas):
@@ -227,7 +235,7 @@ def add_recorded_traces(fig, data):
     fig.update_yaxes(matches='y2', showticklabels=False, row=2, col=2)
 
 
-def chart_figure(ticket, ticks, ohlc=None):
+def chart_figure(ticket, ticks, ohlc=None, *, live=False):
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
@@ -236,6 +244,7 @@ def chart_figure(ticket, ticks, ohlc=None):
     if exit_time is not None and exit_time < start:
         raise ValueError('ticket exit precedes entry')
     data = aggregate_ticks(ticks, start=start, end=exit_time)
+    profile = compact_profile(data)
     end = exit_time if exit_time is not None else (data.last_time if data.count else start)
     candles = (data.bars if ohlc is None
                else supplied_candles(ohlc, ticket['symbol'], start, end, data.bars))
@@ -244,14 +253,14 @@ def chart_figure(ticket, ticks, ohlc=None):
         row_heights=[0.59, 0.41], vertical_spacing=0.19, horizontal_spacing=0.12,
         subplot_titles=['Price and order flow', 'Volume profile', 'TPO · 30 min'],
     )
-    if candles:
+    if candles or live:
         add_candles(fig, candles)
-    if data.count:
-        add_recorded_traces(fig, data)
-    else:
+    if data.count or live:
+        add_recorded_traces(fig, profile)
+    if not data.count:
         waiting = str(ticket.get('status', '')).lower() == 'open'
         note = 'Waiting for the first recorded trade' if waiting else 'No trades recorded for this ticket'
-        fig.add_annotation(x=0.5, y=0.18, xref='paper', yref='paper', text=note,
+        fig.add_annotation(name='empty-recording', x=0.5, y=0.18, xref='paper', yref='paper', text=note,
                            showarrow=False, bgcolor=PANEL, borderpad=4)
         for col in (1, 2):
             fig.update_xaxes(visible=False, row=2, col=col)
@@ -269,9 +278,10 @@ def chart_figure(ticket, ticks, ohlc=None):
     marker = 'triangle-up' if ticket['side'] == 'BUY' else 'triangle-down'
     for name, t, price, symbol in [('Entry', ticket['confirmedAt'], ticket['entry'], marker),
                                     ('Exit', ticket.get('exitTime'), ticket.get('exitPrice'), 'x')]:
-        if t is not None and price is not None:
+        if (t is not None and price is not None) or (live and name == 'Exit'):
             fig.add_trace(go.Scatter(
-                name=name, x=[utc_time(t)], y=[float(price)], mode='markers',
+                name=name, x=[utc_time(t)] if t is not None else [],
+                y=[float(price)] if price is not None else [], mode='markers',
                 marker=dict(symbol=symbol, size=13, color=INK, line=dict(color=PANEL, width=1)),
                 hovertemplate=name + ' %{y:.9g}<br>%{x|%Y-%m-%d %H:%M:%S UTC}<extra></extra>',
             ), row=1, col=1)
@@ -287,19 +297,29 @@ def chart_figure(ticket, ticks, ohlc=None):
     fig.update_annotations(selector=dict(showarrow=False, yref='paper'), font_size=13)
     fig.update_xaxes(gridcolor='#28323d', zerolinecolor='#445261')
     fig.update_yaxes(gridcolor='#28323d', zerolinecolor='#445261')
-    fig.update_xaxes(dtick=1 if max((r.visits for r in data.rows.values()), default=0) < 6 else None,
+    fig.update_xaxes(dtick=1 if max((r.visits for r in profile.rows.values()), default=0) < 6 else None,
                      row=2, col=2)
+    if live:
+        fig.update_layout(uirevision=ticket['id'], meta=dict(
+            id=ticket['id'], cursor=ticket['chartCursor'], start=start, bucket=data.bucket,
+            last=data.last_time, bars=[[b.t,b.open,b.high,b.low,b.close,b.buy,b.sell,b.unknown] for b in data.bars],
+            rows=[[idx, row.volume, sorted(row.periods)] for idx, row in data.rows.items()]))
     return fig
 
 
-def chart_html(ticket, ticks, ohlc=None):
+def chart_html(ticket, ticks, ohlc=None, *, live=False):
     """Render a standalone HTML chart with optional one-minute t/open/high/low/close rows."""
-    fig = chart_figure(ticket, ticks, ohlc)
+    live = live and ticket.get('mode') == 'live' and ticket.get('status') == 'open' and ohlc is None
+    fig = chart_figure(ticket, ticks, ohlc, live=live)
+    script = """const graph = document.getElementById('{plot_id}');
+        const frame = graph.closest('main');
+        new ResizeObserver(() => Plotly.Plots.resize(graph)).observe(frame);"""
+    if live:
+        script += (Path(__file__).resolve().parents[1] / 'web/journal-live-chart.js').read_text(encoding='utf-8')
+        script += '\nJournalLiveChart.start(graph);'
     graph = fig.to_html(full_html=False, include_plotlyjs=True, include_mathjax=False,
                         default_height='100%',
-                        post_script="""const graph = document.getElementById('{plot_id}');
-                            const frame = graph.closest('main');
-                            new ResizeObserver(() => Plotly.Plots.resize(graph)).observe(frame);""",
+                        post_script=script,
                         config=dict(responsive=True, displaylogo=False,
                                     displayModeBar=False))
     title = escape(f"{ticket['symbol']} {ticket['side']} trade chart")
@@ -309,6 +329,7 @@ def chart_html(ticket, ticks, ohlc=None):
     levels = ' '.join(f'<span class="{key}">{label} {float(ticket[key]):.9g}</span>'
                       for key, label in [('entry', 'Entry'), ('stop', 'Stop'), ('target', 'Target'),
                                          ('exitPrice', 'Exit')] if ticket.get(key) is not None)
+    live_label = '<span id="chartStreamStatus" role="status">Connecting…</span>' if live else ''
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>
@@ -319,7 +340,7 @@ font:11px/1.45 ui-monospace,Menlo,monospace}}header span:before{{content:'⋯ ';
 header .stop{{color:{RED}}}header .target{{color:{GREEN}}}header .exitPrice:before{{content:'× '}}
 main{{flex:1;min-height:390px;position:relative}}main>div{{position:absolute;inset:0}}
 footer{{flex:none;padding:5px 16px 8px}}p{{margin:2px 0}}a{{color:{GREEN}}}
-</style></head><body><header>{levels}</header><main aria-label="{title}">{graph}</main><footer>
+</style></head><body><header>{levels}{live_label}</header><main aria-label="{title}">{graph}</main><footer>
 <p>{candles_note} Green and red bubbles mark net buying and selling at the recorded minute close.</p>
 <p>Bubble size ranks absolute delta relative to its 20-bar exponential average and recent percentile. Short windows use the available bars.
 Volume sums traded quantity. TPO counts distinct half hours with trades in each row.

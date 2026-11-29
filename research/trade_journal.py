@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -31,12 +32,74 @@ def read_db(path):
     return db
 
 
+def trade_value(row, price):
+    direction = 1 if row['side'] == 'BUY' else -1
+    gross = direction * (price - row['entry']) * row['quantity']
+    fees = (row['entry'] + price) * row['quantity'] * row['feeBps'] / 10000
+    return gross, fees
+
+
+def live_tickets(db):
+    rows = db.execute("""
+        SELECT trades.*, COALESCE(notes.note, '') AS note,
+               COALESCE(tick.price, trades.exitPrice) AS lastPrice,
+               COALESCE(tick.t, trades.exitTime) AS lastTradeTime
+        FROM trades LEFT JOIN notes USING(id)
+        LEFT JOIN ticks tick ON tick.rowid = CASE WHEN trades.status='open' THEN (
+            SELECT rowid FROM ticks WHERE position=trades.rowid ORDER BY rowid DESC LIMIT 1
+        ) END
+        WHERE trades.mode='live' ORDER BY confirmedAt DESC, id
+    """)
+    result = []
+    for row in rows:
+        ticket = dict(row)
+        ticket['openNetPnl'] = None
+        if row['status'] == 'open' and row['lastPrice'] is not None:
+            gross, fees = trade_value(row, row['lastPrice'])
+            ticket['openNetPnl'] = gross - fees
+        result.append(ticket)
+    return result
+
+
+def journal_events(db_path):
+    """Start each subscription with an atomic snapshot. Coalesce commits for slow displays."""
+    snapshot_sent = False
+    while not Path(db_path).is_file():
+        yield {'type': 'heartbeat'} if snapshot_sent else {'type': 'snapshot', 'tickets': []}
+        snapshot_sent = True
+        time.sleep(1)
+    with closing(read_db(db_path)) as db:
+        previous = {}
+        version = None
+        heartbeat = time.monotonic()
+        while True:
+            current_version = db.execute('PRAGMA data_version').fetchone()[0]
+            if version != current_version:
+                # Read the version first. A concurrent commit then appears here or on the next pass.
+                version = current_version
+                tickets = live_tickets(db)
+                if not snapshot_sent:
+                    yield {'type': 'snapshot', 'tickets': tickets}
+                    snapshot_sent = True
+                else:
+                    changed = [row for row in tickets if row != previous.get(row['id'])]
+                    if changed:
+                        yield {'type': 'update', 'tickets': changed}
+                previous = {row['id']: row for row in tickets}
+            if time.monotonic() - heartbeat >= 4:
+                yield {'type': 'heartbeat'}
+                heartbeat = time.monotonic()
+            time.sleep(0.1)
+
+
 def list_trades(db_path, mode):
     if mode not in ('live', 'replay'):
         raise ValueError('Unknown journal mode')
     if not Path(db_path).is_file():
         return []
     with closing(read_db(db_path)) as db:
+        if mode == 'live':
+            return live_tickets(db)
         return [
             dict(r)
             for r in db.execute(
@@ -56,6 +119,8 @@ def chart_data(db_path, key):
     if row is None:
         db.close()
         raise KeyError(key)
+    cursor = db.execute('SELECT COALESCE(MAX(rowid), 0) FROM ticks WHERE position=?',
+                        (row['position'],)).fetchone()[0]
 
     def ticks():
         try:
@@ -66,7 +131,7 @@ def chart_data(db_path, key):
         finally:
             db.close()
 
-    return dict(row), ticks()
+    return {**row, 'chartCursor': cursor}, ticks()
 
 
 class Journal:
@@ -138,9 +203,7 @@ class Journal:
             status = 'target'
         else:
             return False
-        quantity = row['quantity']
-        gross = direction * (price - row['entry']) * quantity
-        fees = (row['entry'] + price) * quantity * row['feeBps'] / 10000
+        gross, fees = trade_value(row, price)
         self.db.execute(
             'UPDATE trades SET status=?,exitTime=?,exitPrice=?,grossPnl=?,fees=?,netPnl=? WHERE rowid=?',
             (status, t, price, gross, fees, gross - fees, position),

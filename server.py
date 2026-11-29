@@ -20,7 +20,7 @@ JOURNAL_DB = SWING_STATUS.parent / 'journal.sqlite3'
 PUBLIC = {
     **{name: ROOT / 'web' / name for name in
        ('index.html', 'terminal.css', 'terminal.js', 'chart.js', 'swing.html', 'swing.css', 'swing-view.js', 'config.js',
-        'journal.html', 'journal.css', 'journal.js')},
+        'journal.html', 'journal.css', 'journal.js', 'journal-live.js', 'journal-live-chart.js')},
     **{name: ROOT / 'core' / name for name in
        ('engine.js', 'session.js', 'markets.js', 'live-feed.js', 'spot-feed.js', 'volume-profile.js', 'profile-confirmation.js', 'backend.js')},
     **{name: ROOT / name for name in
@@ -31,7 +31,7 @@ PUBLIC = {
 
 class Handler(BaseHTTPRequestHandler):
     API_PATHS = {'/api/market', '/api/reference', '/api/spot', '/api/swing', '/api/crypto', '/api/health',
-                 '/api/journal', '/api/journal-chart'}
+                 '/api/journal', '/api/journal-chart', '/api/journal-events', '/api/journal-chart-events'}
 
     def allowed_host(self):
         port = self.server.server_port
@@ -157,7 +157,11 @@ class Handler(BaseHTTPRequestHandler):
             if not self.allowed_origin():
                 self.send_error(403, 'Open this endpoint from the configured terminal.')
                 return
-            if url.path in ('/api/journal', '/api/journal-chart'):
+            if url.path == '/api/journal-events':
+                from research.trade_journal import journal_events
+                self.stream(JOURNAL_DB, journal_events)
+                return
+            if url.path in ('/api/journal', '/api/journal-chart', '/api/journal-chart-events'):
                 self.serve_journal(url)
                 return
             if url.path == '/api/health':
@@ -233,10 +237,25 @@ class Handler(BaseHTTPRequestHandler):
             if len(ids) != 1 or not ids[0]:
                 self.send_json(400, {'error': 'Choose one journal ticket.'})
                 return
+            if url.path == '/api/journal-chart-events':
+                after = query.get('after', ['0'])
+                if (len(after) != 1 or len(after[0]) > 19 or not after[0].isascii()
+                        or not after[0].isdecimal() or int(after[0]) > 2**63 - 1):
+                    self.send_json(400, {'error': 'Invalid chart cursor.'})
+                    return
+                from research.journal_chart_stream import chart_events
+                from research.trade_journal import read_db
+                if not JOURNAL_DB.is_file():
+                    raise KeyError(ids[0])
+                with closing(read_db(JOURNAL_DB)) as db:
+                    if not db.execute('SELECT 1 FROM trades WHERE id=?', (ids[0],)).fetchone():
+                        raise KeyError(ids[0])
+                self.stream((JOURNAL_DB, ids[0], int(after[0])), chart_events)
+                return
             from research.journal_chart import chart_html
             ticket, ticks = chart_data(JOURNAL_DB, ids[0])
             try:
-                body = chart_html(ticket, ticks).encode('utf-8')
+                body = chart_html(ticket, ticks, live=True).encode('utf-8')
             except ValueError as exc:
                 self.send_json(422, {'error': str(exc)})
                 return
@@ -280,6 +299,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write((wire + '\n\n').encode())
         except (ConnectionError, TimeoutError):
             pass
+        except sqlite3.Error as exc:
+            # Headers have been sent. Ending the stream lets EventSource resume with a fresh read.
+            self.log_error('Journal stream read failed: %s', exc)
 
 
 def bind_host(value):
