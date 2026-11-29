@@ -40,7 +40,7 @@ Open the [swing view](http://127.0.0.1:8791/swing.html) to see BTCUSDT, ETHUSDT 
 | Daily trend | Bullish when the latest completed daily close is above the 20-day simple moving average and that average is above the 50-day average. Bearish when the three values are in the opposite order. A mixed or equal ordering is neutral. Candles close at midnight UTC. |
 | Key levels | Use up to 90 consecutive completed daily candles, with at least 50 required. A pivot low is lower than the lows of the two bars on either side. A pivot high is higher than all four neighboring highs. Select the nearest pivot low below the last daily close for support and the nearest pivot high above it for resistance. When an eligible pivot is missing, use the trailing 20-day low or high if it lies on the appropriate side. |
 | Order-flow confirmation | A bullish trend needs an existing long order-flow signal near support. A bearish trend needs a short signal near resistance. The allowed distance either side of the level is one quarter of the mean true range over the last 14 daily candles. True range includes any gap from the previous close. |
-| Notification | A fresh qualifying signal produces a **SWING** Mac notification with the symbol, direction, signal price and trigger. A 15-minute cooldown per symbol and direction limits repeated swing confirmations and survives watcher restarts. The underlying intraday signal and its swing confirmation share one notification. |
+| Notification | A fresh qualifying signal produces a **SWING** Mac notification with the symbol, direction, signal price and trigger. A 15-minute cooldown per symbol and direction limits repeated swing confirmations and survives watcher restarts. The background watcher checks swing context after the intraday profile confirms and includes a qualifying swing label in the same notification. |
 
 For example, suppose ETH is in a bullish daily trend with support at 1,900 USDT and a 14-day average true range of 40 USDT. The confirmation zone is 1,890–1,910. A fresh **long absorption** at 1,904 could qualify. A short sweep at that price or a long sweep well above the zone would still be an intraday signal. A neutral trend, unavailable daily levels or stale flow leaves the swing alert waiting. The swing view identifies the trigger and its price. Position size, exits and holding period remain the trader's decisions.
 
@@ -114,7 +114,17 @@ To install or update the Mac watcher, run this from the project root with Node.j
 python3 scripts/install_crypto_watcher.py
 ```
 
-The watcher runs in the signed-in macOS user session, including when the browser tab is closed. Keep the Mac awake and online. Look in Notification Center for **Market Trace setup**. macOS may group these banners under **Script Editor**. The swing view reads the watcher’s status, so a fresh daily close can be visible while the live trade or book stream is still catching up. Read the displayed timestamps before interpreting a confirmation as current.
+The LaunchAgent runs at login for the signed-in Mac user, independently of the terminal and browser. Keep the Mac awake and online. It watches Binance USDⓈ-M BTCUSDT, ETHUSDT and SOLUSDT concurrently and sends a **Market Trace setup** desktop notification when the same 30-minute profile scanner used in the entry replay confirms. Each symbol builds its profile from incoming trades. Restarting, reconnecting or detecting a missing aggregate trade requires a new continuous window. A quiet interval with an open connection can age the quotes without resetting the profile.
+
+The ticket gives BUY or SELL, the observed best ask for a buy or best bid for a sell, protective stop, profit target, profile level, trigger and UTC quote time. Check the current quote before entering manually on the exchange. Stop and target use the entry quote, with default distances of **0.2%** and **0.4%**, rounded to the nearest exchange tick (at least one tick away). The watcher refreshes Binance price filters and only generates tickets with available tick sizes. These are reference levels for manual execution. The replay tested entry timing, and did not validate bracket profitability.
+
+Set background percentages separately from browser settings. Reinstalling without percentage arguments preserves the configured values.
+
+```sh
+python3 scripts/install_crypto_watcher.py --stop-pct 0.2 --target-pct 0.4
+```
+
+macOS may group the banners under **Script Editor** in System Settings → Notifications. The watcher's `status.json` records feed timestamps, per-symbol profile readiness, latest tickets and any notification command error. A stored ticket is a historical observation at its quote time. The swing view reads the watcher's daily context and feed health.
 
 The watcher tracks one day setup and one independent swing setup per symbol, starting with new live alerts. Repeated entries in the same direction keep the original reference price. Tracked setups and the most recent exit for each timeframe persist in `status.json` across restarts.
 
@@ -134,6 +144,38 @@ cat "$HOME/Library/Application Support/Market Trace/crypto-alerts/status.json"
 ```
 
 A new setup needs fresh exchange timestamps from both trades and depth. At a quiet market the last trade can age even while the book continues to update. If the watcher is offline, its last recorded alert is historical. Browser notification and ntfy settings apply to the open terminal. The background crypto watcher sends Mac notifications on its own.
+
+## Confirmed-trade journal
+
+Open **Journal → Live alerts** to follow BTCUSDT, ETHUSDT and SOLUSDT from a watcher confirmation to its first stop or target. The Mac watcher saves each ticket. The local server follows Binance aggregate trades in exchange sequence and resumes from the last saved trade ID after a restart. The Mac must be awake and online to detect new confirmations. The browser and terminal windows can be closed while both LaunchAgents run. [Open the local journal](http://127.0.0.1:8791/journal.html)
+
+An open ticket shows the latest recorded trade price, its exchange time, and the estimated net P&L if you closed there. That estimate includes both paper fees. The journal pushes price changes, new confirmations and closing fills to the browser. The selected chart updates its candles, delta bubbles, volume profile and TPO as prints arrive. Use the last-print age to see how recent the displayed price is. A reconnect restores the saved ticket and catches up from its last recorded execution.
+
+Each ticket models 1,000 USDT at the observed ask for a buy or bid for a sell. By default the stop is 0.2% and the target is 0.4% from entry. The first trade in a later millisecond that reaches or passes either price closes the ticket at its printed price. Net P&L deducts 0.05% on both entry and exit value. Each confirmation has its own paper position, so tickets can overlap. The model assumes the full entry size fills immediately and excludes funding, queue position, and execution delay. The separate entry-timing experiment below tests delayed fills.
+
+In **Historical replay**, choose a recorded Market Trace session JSON with crypto trades and depth, then select **Run replay**. Each recording warms up the 30-minute confirmation scanner. A known data gap or end of recording leaves unresolved tickets incomplete. Re-importing the same file preserves its tickets and notes. Select a ticket to inspect its prices, timestamps, costs and chart. Add an observation under **Trader note** and select **Save note**. The database resides at `~/Library/Application Support/Market Trace/crypto-alerts/journal.sqlite3`. [Open historical replay](http://127.0.0.1:8791/journal.html?mode=replay)
+
+The Plotly chart builds one-minute candles from the trade's recorded executions. Bubbles show the size and direction of aggressive buy volume minus aggressive sell volume. The volume profile sums quantity at each price row. TPO counts how many distinct UTC half hours traded in that row. All three cover the ticket's observation window. The bubble calculation adapts the upstream indicator's 20-bar exponential average and percentile rank. [srlcarlg/srl-python-indicators, pinned revision](https://github.com/srlcarlg/srl-python-indicators/tree/25e5dfaaa8fa0aba36dc7b24490fdfd5cdffaf29)
+
+With Node on the path and the Python dependencies from `requirements-market.txt` installed, these commands import larger recordings and export a standalone HTML chart. Copy the ticket ID from the selected ticket's address. The optional OHLC CSV uses `time_ms,open,high,low,close` with one row per UTC minute in timestamp order. Only full minutes inside the ticket use supplied candles. Entry and exit boundary minutes and all order-flow calculations use the recorded prints.
+
+```sh
+.venv/bin/python -m research.backtest_journal BTCUSDT-session.json ETHUSDT-session.json SOLUSDT-session.json
+.venv/bin/python -m research.journal_chart --trade-id TICKET_ID --ohlc bars.csv --output review.html
+```
+
+### Historical bracket results
+
+The same six recordings used for the entry-timing experiment cover 00:00–04:00 UTC on 1 November and 1 December 2025. The tapes contained 114 confirmations. Of the 97 observed closures, 27 hit target first (27.8%). The other 17 tickets were still open at the end of their recordings and contribute no realized P&L. [Recording sources and reproduction commands](research/entry-timing-results.md#reproduce)
+
+| Contract | Confirmations | Target first | Stop first | Incomplete | Closed net (USDT) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BTCUSDT | 34 | 5 | 24 | 5 | −56.98 |
+| ETHUSDT | 64 | 18 | 35 | 11 | −51.00 |
+| SOLUSDT | 16 | 4 | 11 | 1 | −21.01 |
+| **Total** | **114** | **27** | **70** | **17** | **−128.99** |
+
+The closed tickets lost 32.02 USDT before fees and incurred 96.97 USDT in fees. This is the sum of independently sized trades across two four-hour windows. A shared account's return would depend on capital available for overlapping positions.
 
 ## Verification
 
@@ -175,6 +217,20 @@ To replay trade-based setups with a simulated stop, target and fee, run the back
 ```sh
 node scripts/backtest.js BTCUSDT-ticks.csv
 ```
+
+### Replay entry timing on confirmed crypto setups
+
+Export session JSON with trades and depth for BTCUSDT, ETHUSDT or SOLUSDT. From the project root, run:
+
+```sh
+node scripts/replay_entries.js --fee-bps 5 --delay-ms 250 --wait-ms 2000 BTCUSDT-session.json ETHUSDT-session.json SOLUSDT-session.json
+```
+
+Each recording warms up its own volume profile. The default scanner uses 30 minutes, one-minute bars, the recorded or automatic row size and a 100,000 USDT large-trade threshold. Set `--profile-minutes`, `--bar-ms` and `--large-usd` to match a customized terminal. A recording with no confirmations reports zero opportunities.
+
+Each confirmation releases the same side and base quantity under three policies. Immediate entry sends at confirmation. Flow-aware entry sends when the best-level size imbalance reaches 0.30 in the trade direction, or at the two-second wait limit. Fixed wait always sends at that limit. Each send incurs the configured delay before crossing displayed depth. The fee is in basis points on the entry fill value. Default size is 1,000 USDT at the confirmation midpoint.
+
+The table shows paired entry costs relative to that midpoint. Positive savings favor the flow-aware rule. Fill-status counts include confirmations that could not be fully priced. Use `--json` for the per-confirmation ledger and `--help` for all settings. [Historical BTC, ETH and SOL comparison and reproduction instructions](research/entry-timing-results.md)
 
 ## NinjaTrader 8
 
@@ -247,7 +303,7 @@ Cards show **Long/Short**, the tested level and price action (hold/reclaim/break
 
 Replay calculates these rules using only data available at its cursor and labels results **Replay**. Live segment rollover preserves confirmation state. Switching instruments resets it. Changing the profile range or chart/settings configuration clears live confirmation history and starts fresh; replay recalculates from its recording. The received delta after such a reset initially covers only subsequent received trades. After a recorded connection gap, confirmation waits for a full selected window after trades resume; unreported upstream gaps cannot be detected.
 
-This feature adds display-only context to the scanner. It does not add order execution, notifications, automatic stops/targets or a tested win-rate estimate. Desktop and phone notifications remain off by default, and the disabled Mac watcher is not restarted.
+Browser profile confirmations provide display-only context. The separately installed Mac watcher can send manual entry tickets from the same confirmation rules. Browser desktop and phone notifications remain off by default.
 
 ## GitHub Pages interface with a private Mac data server
 
@@ -264,9 +320,9 @@ Start the server behind Tailscale with explicit origins (replace the example hos
 tailscale serve --bg http://127.0.0.1:8791
 ```
 
-Tailscale may first require you to enable Serve/HTTPS in its admin console. CORS allows the configured Pages origin only; the API retains Host checks and fixed market/static-file allowlists. The relay needs Node.js 22 or newer; set `MARKET_TRACE_NODE` to its absolute executable path when starting from launchd. The Mac's `com.markettrace.server` LaunchAgent can keep the HTTP server running at login; this is separate from the disabled alert watcher. No router port forwarding, public Funnel or public tunnel is used.
+Tailscale may first require you to enable Serve/HTTPS in its admin console. CORS allows the configured Pages origin only; the API retains Host checks and fixed market/static-file allowlists. The relay needs Node.js 22 or newer; set `MARKET_TRACE_NODE` to its absolute executable path when starting from launchd. The Mac's `com.markettrace.server` LaunchAgent can keep the HTTP server running at login; the crypto alert watcher has its own LaunchAgent. No router port forwarding, public Funnel or public tunnel is used.
 
-The market routes use the existing Moomoo quote permissions and spot provider configuration. `/api/health` verifies the read-only server. The Swing page still reads the existing swing collector's snapshot and labels stale/unavailable data; deploying Pages does not restart that disabled collector or enable any notifications.
+The market routes use the existing Moomoo quote permissions and spot provider configuration. `/api/health` verifies the read-only server. The Swing page still reads the existing swing collector's snapshot and labels stale/unavailable data; deploying Pages leaves the collector and its notification settings as configured on the Mac.
 
 To deploy changes, push `main`; the **Deploy Market Trace Pages** workflow builds and deploys the site. A changed backend origin also needs a new workflow run. For a local artifact check, choose an empty directory:
 

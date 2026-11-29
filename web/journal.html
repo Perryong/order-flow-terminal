@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1016">
+<title>Market Trace · Trade journal</title>
+<link rel="stylesheet" href="terminal.css">
+<link rel="stylesheet" href="journal.css">
+<script src="config.js"></script>
+<script src="backend.js"></script>
+<script src="journal-live.js" defer></script>
+<script src="journal-live-chart.js" defer></script>
+<script src="journal.js" defer></script>
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Market Trace</div>
+  <nav class="nav" aria-label="Views"><a href="./">Terminal</a><a href="swing.html">Swing</a><a href="journal.html" class="selected" aria-current="page">Journal</a></nav>
+  <span class="mast-end"><span class="paper-dot"></span> Paper workspace</span>
+</header>
+<main class="journal-main">
+  <div class="journal-title">
+    <div><h1>Trade journal</h1><p id="modeDescription"></p></div>
+    <div class="tabs mode-switch" role="group" aria-label="Journal source">
+      <button data-mode="live" aria-pressed="true">Live alerts</button>
+      <button data-mode="replay" aria-pressed="false">Historical replay</button>
+    </div>
+  </div>
+  <p id="liveConnection" class="connection-state" role="status">Connecting to live journal…</p>
+  <section id="replayTools" hidden aria-label="Add a historical replay">
+    <form id="replayForm" hidden>
+      <label for="replayFile">Session recording</label>
+      <input id="replayFile" name="recording" type="file" accept=".json,application/json" aria-describedby="replayLimit" required>
+      <button class="primary" id="runReplay" type="submit" disabled>Run replay</button>
+      <small id="replayLimit">JSON · up to 128 MiB</small>
+    </form>
+    <p id="importStatus" role="status" hidden></p>
+    <p id="remoteReplay" hidden>Import a recording on the Mac that serves the journal.<br><code>python3 research/backtest_journal.py BTCUSDT-session.json</code></p>
+  </section>
+  <div id="loadError" role="alert" hidden></div>
+  <section class="metrics journal-metrics" aria-label="Paper trade results">
+    <div class="metric"><label>Tickets</label><strong id="total">—</strong><small id="incompleteCount" hidden></small></div>
+    <div class="metric"><label>Open</label><strong id="open">—</strong></div>
+    <div class="metric"><label>Closed</label><strong id="closed">—</strong></div>
+    <div class="metric"><label>Realized net · USDT</label><strong id="net">—</strong></div>
+  </section>
+  <div class="journal-grid">
+    <section class="panel ledger" aria-labelledby="ledgerHeading">
+      <div class="panel-head"><h2 id="ledgerHeading">Live alerts</h2><select id="recordingKind" aria-label="Recording type" hidden><option value="historical">Historical</option><option value="synthetic">Synthetic</option></select><span class="journal-unit">UTC</span></div>
+      <div id="ticketList" role="group" aria-label="Choose a ticket"></div>
+      <div id="emptyState" class="journal-empty"><p id="emptyText">Loading tickets…</p><code id="replayCommand" hidden>python3 research/backtest_journal.py BTCUSDT-session.json</code></div>
+    </section>
+    <section class="panel trade-detail" aria-labelledby="detailHeading">
+      <div class="panel-head"><h2 id="detailHeading">Ticket details</h2><span id="outcome"></span></div>
+      <p id="detailEmpty" class="journal-empty">Select a ticket to see its setup and price chart.</p>
+      <div id="details" hidden>
+        <div class="trade-note"><p id="setup"></p><p id="incompleteReason" hidden></p></div>
+        <div id="liveMark" hidden>
+          <dl class="mark-fields">
+            <div><dt>Last trade · USDT</dt><dd id="markPrice">—</dd></div>
+            <div><dt>Estimated net P&amp;L · USDT</dt><dd id="markPnl">—</dd></div>
+            <div><dt>Trade time · UTC</dt><dd id="markTime">—</dd></div>
+          </dl>
+          <p id="markFreshness"></p>
+        </div>
+        <dl id="fields"></dl>
+        <details class="execution-notes"><summary>Paper execution assumptions</summary><p>Each 30-minute profile confirmation enters at the observed ask for a buy or bid for a sell. The first later trade at or beyond a bracket sets the exit price. Open net P&amp;L estimates an exit at the last traded price and includes fees on entry and exit. Realized P&amp;L uses the recorded exit and both fees. An unresolved gap or recording end leaves the ticket incomplete.</p></details>
+        <section class="trader-note" aria-labelledby="noteHeading">
+          <h3 id="noteHeading">Trader note</h3>
+          <div id="noteEditor" hidden>
+            <textarea id="noteText" rows="3" maxlength="4000" aria-labelledby="noteHeading"></textarea>
+            <div><button id="saveNote" type="button" disabled>Save note</button><span id="noteStatus" role="status"></span></div>
+          </div>
+          <p id="readOnlyNote"></p>
+        </section>
+        <div class="chart-head"><h3>Trade chart</h3><div><a id="openChart" target="_blank" rel="noopener">Open chart ↗</a><button type="button" id="refreshChart">Refresh chart</button></div></div>
+        <p id="chartStatus" class="journal-empty" role="status" hidden></p>
+        <iframe id="tradeChart" title="Selected paper trade chart" sandbox="allow-scripts" hidden></iframe>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>
