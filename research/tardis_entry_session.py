@@ -1,4 +1,4 @@
-"""Convert normalized Binance futures trade/quote archives into a Tapescope session on stdout."""
+"""Convert normalized Binance futures trade/quote archives into a Market Trace session on stdout."""
 import argparse
 import csv
 from datetime import datetime, timezone

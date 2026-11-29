@@ -1,6 +1,6 @@
-# Can order flow improve a Tapescope entry?
+# Can order flow improve a Market Trace entry?
 
-Research notes, 28 November 2026. The attached review, *AI trading agents and order flow*, proposes comparing how different policies execute the same orders (§§4–7). It reports no original backtest. Tapescope can supply candidate trades from its existing scanner. The value of its signals and the value of changing their execution are two open questions.
+Research notes, 28 November 2026. The attached review, *AI trading agents and order flow*, proposes comparing how different policies execute the same orders (§§4–7). It reports no original backtest. Market Trace can supply candidate trades from its existing scanner. The value of its signals and the value of changing their execution are two open questions.
 
 ## What is observable at the decision
 
@@ -14,7 +14,7 @@ Cont, Kukanov and Stoikov found that OFI tracked price changes **within the meas
 
 Gould and Bonart used queue imbalance to predict the next midpoint move in ten Nasdaq stocks. Improvement over the null model was greater for large-tick names. A correct midpoint forecast can still lose money if the trader buys at the ask and sells at the bid. [Original study](https://arxiv.org/abs/1512.03492)
 
-Cartea, Donnelly and Jaimungal used the first half of 2014 to calibrate a limit-order strategy for eleven Nasdaq equities and tested on the second half. Imbalance helped manage adverse selection. That supports measuring the price move *after a passive fill*, including whether buys tend to fill just before the market falls. The study does not establish performance for a current Tapescope instrument. [Authors’ manuscript and publication record](https://ora.ox.ac.uk/objects/uuid%3A006addde-3a03-4d75-89c1-04b59026e1c0)
+Cartea, Donnelly and Jaimungal used the first half of 2014 to calibrate a limit-order strategy for eleven Nasdaq equities and tested on the second half. Imbalance helped manage adverse selection. That supports measuring the price move *after a passive fill*, including whether buys tend to fill just before the market falls. The study does not establish performance for a current Market Trace instrument. [Authors’ manuscript and publication record](https://ora.ox.ac.uk/objects/uuid%3A006addde-3a03-4d75-89c1-04b59026e1c0)
 
 ## Two trading questions to test
 
@@ -22,7 +22,7 @@ Cartea, Donnelly and Jaimungal used the first half of 2014 to calibrate a limit-
 
 **Would I take a better set of trades?** At the same confirmations, test whether to skip an entry when displayed queues lean against the signal. For a long, a reclaimed VAL and positive signed volume already qualify under the existing scanner. The incremental question is whether the book adds information after those conditions. Compare every eligible setup with the filtered set using identical exits, size and fill rules. Count skipped winners and losers. Report net P&L per original opportunity, trade count and drawdown so a higher win rate on a few trades cannot hide declining overall returns.
 
-## What Tapescope can test
+## What Market Trace can test
 
 - Start with one venue and instrument. A Binance USDⓈ-M contract is a practical pilot for sampled queue imbalance because the terminal already records aggregate trades and top-20 depth at a 100 ms update setting. The venue's update cadence bounds what the recording exposes. The Nasdaq results above need independent validation on crypto. [Binance partial-depth stream](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/websocket-market-streams/Partial-Book-Depth-Streams)
 - Use session JSON with both quotes and trades. The current CSV backtest reads executions only. Check instrument identity, gaps, two-sided quotes, source timing and side coverage. Preserve receipt order and record receipt times prospectively if an archive cannot establish availability. Treat latency sweeps on older files as sensitivity estimates.

@@ -114,7 +114,7 @@ To install or update the Mac watcher, run this from the project root with Node.j
 python3 scripts/install_crypto_watcher.py
 ```
 
-The LaunchAgent runs at login for the signed-in Mac user, independently of the terminal and browser. Keep the Mac awake and online. It watches Binance USDⓈ-M BTCUSDT, ETHUSDT and SOLUSDT concurrently and sends a **Tapescope setup** desktop notification when the same 30-minute profile scanner used in the entry replay confirms. Each symbol builds its profile from incoming trades. Restarting, reconnecting or detecting a missing aggregate trade requires a new continuous window. A quiet interval with an open connection can age the quotes without resetting the profile.
+The LaunchAgent runs at login for the signed-in Mac user, independently of the terminal and browser. Keep the Mac awake and online. It watches Binance USDⓈ-M BTCUSDT, ETHUSDT and SOLUSDT concurrently and sends a **Market Trace setup** desktop notification when the same 30-minute profile scanner used in the entry replay confirms. Each symbol builds its profile from incoming trades. Restarting, reconnecting or detecting a missing aggregate trade requires a new continuous window. A quiet interval with an open connection can age the quotes without resetting the profile.
 
 The ticket gives BUY or SELL, the observed best ask for a buy or best bid for a sell, protective stop, profit target, profile level, trigger and UTC quote time. Check the current quote before entering manually on the exchange. Stop and target use the entry quote, with default distances of **0.2%** and **0.4%**, rounded to the nearest exchange tick (at least one tick away). The watcher refreshes Binance price filters and only generates tickets with available tick sizes. These are reference levels for manual execution. The replay tested entry timing, and did not validate bracket profitability.
 
@@ -139,8 +139,8 @@ Swing zones and targets are fixed when the setup first qualifies. A new opposite
 Inspect the existing watcher and its latest health sample with these commands.
 
 ```sh
-launchctl print "gui/$(id -u)/com.tapescope.crypto-setups"
-cat "$HOME/Library/Application Support/Tapescope/crypto-alerts/status.json"
+launchctl print "gui/$(id -u)/com.markettrace.crypto-setups"
+cat "$HOME/Library/Application Support/Market Trace/crypto-alerts/status.json"
 ```
 
 A new setup needs fresh exchange timestamps from both trades and depth. At a quiet market the last trade can age even while the book continues to update. If the watcher is offline, its last recorded alert is historical. Browser notification and ntfy settings apply to the open terminal. The background crypto watcher sends Mac notifications on its own.
@@ -204,7 +204,7 @@ The table shows paired entry costs relative to that midpoint. Positive savings f
 
 The chart uses NinjaTrader Desktop's Order Flow + tools. The strategy labels absorption, exhaustion, sweeps and possible icebergs on a futures chart. With **Submit ATM entries** enabled, a qualifying setup submits a market entry to the account selected in the strategy settings. Your local ATM template supplies the quantity, protective stop and profit target.
 
-For alerts-only use, leave **Submit ATM entries** unchecked (the default). The one-minute footprint and depth map below help you examine intraday activity near a price of interest. For a swing idea, use a separate daily chart to establish the trend and level you want to monitor. The NinjaScript labels the short-term reaction there. Tapescope’s Mac alerts run independently of this Windows strategy.
+For alerts-only use, leave **Submit ATM entries** unchecked (the default). The one-minute footprint and depth map below help you examine intraday activity near a price of interest. For a swing idea, use a separate daily chart to establish the trend and level you want to monitor. The NinjaScript labels the short-term reaction there. Market Trace’s Mac alerts run independently of this Windows strategy.
 
 ### Build the chart on Windows
 
@@ -275,7 +275,7 @@ Browser profile confirmations provide display-only context. The separately insta
 
 ## GitHub Pages interface with a private Mac data server
 
-GitHub Pages hosts the static interface at `https://perryong.github.io/order-flow-terminal/`. Market data is served by the Mac through a private HTTPS Tailscale Serve endpoint configured in the repository variable `TAPESCOPE_API_ORIGIN`. The phone must have Tailscale connected to the same tailnet, even when using mobile data or another Wi-Fi network. The Mac must be awake, online and running the server. The public Pages site alone does not grant access to the private Mac endpoint.
+GitHub Pages hosts the static interface at `https://perryong.github.io/order-flow-terminal/`. Market data is served by the Mac through a private HTTPS Tailscale Serve endpoint configured in the repository variable `MARKET_TRACE_API_ORIGIN`. The phone must have Tailscale connected to the same tailnet, even when using mobile data or another Wi-Fi network. The Mac must be awake, online and running the server. The public Pages site alone does not grant access to the private Mac endpoint.
 
 The GitHub Actions Pages workflow builds an allowlisted static artifact using `scripts/build_pages.py`; it excludes server code, provider credentials, watcher state and recordings. Relative links work under the repository path. `config.js` in the artifact contains only the HTTPS API origin. Local mode keeps its existing direct Binance connections; hosted mode receives Binance history, live executions, depth and liquidations from the Mac via `/api/crypto`. Aggregate trade IDs prevent history duplication after SSE reconnects. Each browser collects its own profile history.
 
@@ -288,13 +288,13 @@ Start the server behind Tailscale with explicit origins (replace the example hos
 tailscale serve --bg http://127.0.0.1:8791
 ```
 
-Tailscale may first require you to enable Serve/HTTPS in its admin console. CORS allows the configured Pages origin only; the API retains Host checks and fixed market/static-file allowlists. The relay needs Node.js 22 or newer; set `TAPESCOPE_NODE` to its absolute executable path when starting from launchd. The Mac's `com.tapescope.server` LaunchAgent can keep the HTTP server running at login; the crypto alert watcher has its own LaunchAgent. No router port forwarding, public Funnel or public tunnel is used.
+Tailscale may first require you to enable Serve/HTTPS in its admin console. CORS allows the configured Pages origin only; the API retains Host checks and fixed market/static-file allowlists. The relay needs Node.js 22 or newer; set `MARKET_TRACE_NODE` to its absolute executable path when starting from launchd. The Mac's `com.markettrace.server` LaunchAgent can keep the HTTP server running at login; the crypto alert watcher has its own LaunchAgent. No router port forwarding, public Funnel or public tunnel is used.
 
 The market routes use the existing Moomoo quote permissions and spot provider configuration. `/api/health` verifies the read-only server. The Swing page still reads the existing swing collector's snapshot and labels stale/unavailable data; deploying Pages leaves the collector and its notification settings as configured on the Mac.
 
-To deploy changes, push `main`; the **Deploy Tapescope Pages** workflow builds and deploys the site. A changed backend origin also needs a new workflow run. For a local artifact check, choose an empty directory:
+To deploy changes, push `main`; the **Deploy Market Trace Pages** workflow builds and deploys the site. A changed backend origin also needs a new workflow run. For a local artifact check, choose an empty directory:
 
 ```sh
-python3 scripts/build_pages.py --output /tmp/tapescope-pages-check \
+python3 scripts/build_pages.py --output /tmp/market-trace-pages-check \
   --api-origin https://your-mac.your-tailnet.ts.net
 ```

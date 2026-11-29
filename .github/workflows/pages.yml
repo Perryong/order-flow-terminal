@@ -1,4 +1,4 @@
-name: Deploy Tapescope Pages
+name: Deploy Market Trace Pages
 on:
   push:
     branches: [main]
@@ -28,7 +28,7 @@ jobs:
         run: node --test
       - name: Build static site
         env:
-          API_ORIGIN: ${{ vars.TAPESCOPE_API_ORIGIN }}
+          API_ORIGIN: ${{ vars.MARKET_TRACE_API_ORIGIN }}
         run: python scripts/build_pages.py --api-origin "$API_ORIGIN"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

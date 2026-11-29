@@ -1,4 +1,4 @@
-// Compare entry timing on Tapescope session exports (run with --help for options).
+// Compare entry timing on Market Trace session exports (run with --help for options).
 'use strict';
 const fs = require('node:fs');
 const {parseArgs} = require('node:util');

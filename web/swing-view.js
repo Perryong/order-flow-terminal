@@ -120,7 +120,7 @@ function render() {
 
 async function refresh() {
   try {
-    const response = await fetch(TapescopeBackend.url('/api/swing'), {cache: 'no-store', signal: AbortSignal.timeout(6000)});
+    const response = await fetch(MarketTraceBackend.url('/api/swing'), {cache: 'no-store', signal: AbortSignal.timeout(6000)});
     if (!response.ok) throw Error('Watcher unavailable');
     const next = await response.json();
     if (!Number.isFinite(next.checked) || !next.swing) throw Error('Waiting for swing data');

@@ -1,10 +1,10 @@
-"""Private, user-local credential for the Tapescope live scanner."""
+"""Private, user-local credential for the Market Trace live scanner."""
 import getpass
 import os
 from pathlib import Path
 import tempfile
 
-KEY_FILE = Path.home() / 'Library' / 'Application Support' / 'Tapescope' / 'databento.key'
+KEY_FILE = Path.home() / 'Library' / 'Application Support' / 'Market Trace' / 'databento.key'
 
 
 def read_key():
@@ -29,7 +29,7 @@ def main():
     with tempfile.NamedTemporaryFile(mode='w', dir=KEY_FILE.parent, delete=False) as f:
         f.write(key + '\n')
     os.replace(f.name, KEY_FILE)
-    print('Saved for this macOS user. Select a market or reconnect in Tapescope.')
+    print('Saved for this macOS user. Select a market or reconnect in Market Trace.')
     if os.environ.get('DATABENTO_API_KEY'):
         print('An environment key takes precedence in processes where it is set.')
 

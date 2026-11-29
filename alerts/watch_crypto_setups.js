@@ -101,8 +101,8 @@ async function fetchTicks(symbols){
 }
 
 function watch(statusFile){
-  const brackets={stopPct:Number(process.env.TAPESCOPE_STOP_PCT ?? 0.2),
-    targetPct:Number(process.env.TAPESCOPE_TARGET_PCT ?? 0.4)};
+  const brackets={stopPct:Number(process.env.MARKET_TRACE_STOP_PCT ?? 0.2),
+    targetPct:Number(process.env.MARKET_TRACE_TARGET_PCT ?? 0.4)};
   if(!Object.values(brackets).every(p=>Number.isFinite(p)&&p>=0.01&&p<=99))throw Error('Stop and target must be 0.01–99 percent');
   const symbols=['BTCUSDT','ETHUSDT','SOLUSDT'], scanners={},channels=[];
   const base='wss://fstream.binance.com';
@@ -183,7 +183,7 @@ function watch(statusFile){
       if(!messages.length)return;
       lastAlert=messages.at(-1);
       save(); // Record the transition before submitting notifications, including across restarts.
-      const script='on run argv\ndisplay notification (item 1 of argv) with title "Tapescope setup"\nend run';
+      const script='on run argv\ndisplay notification (item 1 of argv) with title "Market Trace setup"\nend run';
       for(const message of messages){
         execFile('/usr/bin/osascript',['-e',script,message],err=>{
           deliveryError=err?err.message:null;

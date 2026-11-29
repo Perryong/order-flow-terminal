@@ -119,7 +119,7 @@ async function connect(){
     return;
   }
   render();
-  if(TapescopeBackend.origin){startRemoteCrypto(token);return;}
+  if(MarketTraceBackend.origin){startRemoteCrypto(token);return;}
   try{await backfill(data.symbol,token);}catch{notice('Recent trade history is unavailable. The session starts from connection.');}
   if(token!==generation)return;
   render();
@@ -156,7 +156,7 @@ function startRemoteCrypto(token){
   venueStream=openCryptoStream(data.symbol,ev=>{
     if(generation!==token)return;
     ingest(ev);
-  },message=>{if(generation===token){venueStatus=message;notice(message);dirty=true;}},TapescopeBackend.origin);
+  },message=>{if(generation===token){venueStatus=message;notice(message);dirty=true;}},MarketTraceBackend.origin);
   tradesChannel=venueStream.channel;depthChannel=venueStream.depth;
 }
 function startListedFeed(token){
@@ -164,7 +164,7 @@ function startListedFeed(token){
   const current=()=>generation===token;
   async function fetchReference(){
     try{
-      const r=await fetch(TapescopeBackend.url('/api/reference?symbol='+symbol),{cache:'no-store'});
+      const r=await fetch(MarketTraceBackend.url('/api/reference?symbol='+symbol),{cache:'no-store'});
       if(!r.ok)throw Error();
       const q=await r.json();
       if(!current() || q.symbol!==symbol)return;
@@ -181,7 +181,7 @@ function startListedFeed(token){
     if(ev.type==='gap' && !tradeCount && !latestBook)return;
     if(ev.type==='trade'||ev.type==='depth')venueStatus='';
     ingest(ev);
-  },message=>{if(current()){venueStatus=message;dirty=true;}},TapescopeBackend.origin);
+  },message=>{if(current()){venueStatus=message;dirty=true;}},MarketTraceBackend.origin);
   tradesChannel=venueStream.channel;depthChannel=venueStream.depth;
 }
 function renderMarketQuotes(live){

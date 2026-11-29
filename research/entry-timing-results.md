@@ -47,7 +47,7 @@ The one-second delay reversed the result even among the 87 orders that fully fil
 
 ## What the recording can establish
 
-- The source archive reconstructs the best bid/ask from depth updates. The comparison uses collector receipt order, with quotes first on exact microsecond ties, then ms-resolution timers. Tapescope session exports can supply multiple levels. Their replay cursor is an arrival-ordered exchange-time proxy, so a configured delay on those exports is a scenario. [Tardis field definitions](https://docs.tardis.dev/downloadable-csv-files/data-types.md)
+- The source archive reconstructs the best bid/ask from depth updates. The comparison uses collector receipt order, with quotes first on exact microsecond ties, then ms-resolution timers. Market Trace session exports can supply multiple levels. Their replay cursor is an arrival-ordered exchange-time proxy, so a configured delay on those exports is a scenario. [Tardis field definitions](https://docs.tardis.dev/downloadable-csv-files/data-types.md)
 - Archive trades and changes at the best quote can reach the scanner in a different sequence from the terminal’s aggregate trades and 100 ms top-20 stream. The historical counts refer to this feed. Running the same command on a saved terminal session tests its observed sequence.
 - The archive supplies one price level per side. We flag insufficient displayed quantity, retain the visible and residual amounts, and count the order outside the complete-pair average. Residual cost is unknown. The JSON ledger records the coverage for each policy. Recorded gaps, stale or invalid quotes, and a recording ending before arrival can also prevent scoring. The CSV source does not identify every possible feed outage.
 - Historical displayed liquidity approximates what a small marketable order could obtain. An update in transit, lot rounding, competition or impact can change the realized fill. The fee and latency are assumptions. This experiment measures entry cost only. Profitability also depends on exit prices and costs.
@@ -74,4 +74,4 @@ done
 node scripts/replay_entries.js --json "$data_dir"/11/*.json "$data_dir"/12/*.json > "$data_dir/results.json"
 ```
 
-The same replay accepts exported Tapescope session JSON. Use `--delay-ms 100` or `--delay-ms 1000` to change the assumed delay. Trade-only CSV files lack the bid and ask sizes needed to run this test. [Public archive API](https://docs.tardis.dev/downloadable-csv-files/api.md)
+The same replay accepts exported Market Trace session JSON. Use `--delay-ms 100` or `--delay-ms 1000` to change the assumed delay. Trade-only CSV files lack the bid and ask sizes needed to run this test. [Public archive API](https://docs.tardis.dev/downloadable-csv-files/api.md)
